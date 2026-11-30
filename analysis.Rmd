@@ -16,7 +16,7 @@ library(patchwork)
 
 ```{r}
 # Import the dataset
-data <- read.csv("health_dataset.csv")
+data <- read.csv("data/health_dataset.csv")
 
 # Remove extra spaces from column names
 names(data) <- trimws(names(data))
@@ -676,13 +676,25 @@ bc_result <- boxcox(
   lambda = seq(-3, 4, by = 0.025)
 )
 
-best_lambda <- 2.375
+# Estimated optimal power
+optimal_lambda <- bc_result$x[which.max(bc_result$y)]
+optimal_lambda
+
+# Selected power for interpretability
+best_lambda <- 2
 best_lambda
 ```
 
 ```{r}
+# Apply the selected square transformation (lambda = 2)
 model_data$Life_satisfaction_BoxCox <-
   model_data$Life_satisfaction_positive^best_lambda
+
+# Verify the transformation
+all.equal(
+  model_data$Life_satisfaction_BoxCox,
+  (model_data$Life_satisfaction + 1)^2
+)
 ```
 
 ```{r}
@@ -761,3 +773,5 @@ reduced <- lm(
 
 anova(reduced, model_boxcox)
 ```
+
+
