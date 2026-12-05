@@ -16,7 +16,7 @@ library(patchwork)
 
 ```{r}
 # Import the dataset
-data <- read.csv("data/health_dataset.csv")
+data <- read.csv("health_dataset.csv")
 
 # Remove extra spaces from column names
 names(data) <- trimws(names(data))
@@ -243,6 +243,56 @@ geom_smooth(
     color = "Gender"
   ) +
   theme_minimal(base_size = 12)
+```
+
+```{r eda-selected-figure, fig.width=6.2, fig.height=5.6}
+# Selected exploratory plots for the poster (Figure 1)
+blue <- "#34608d"; orange <- "#c8702a"; light <- "#d6e2ee"
+
+## 1. Selected exploratory plots
+eda <- model_data
+eda$Health <- factor(eda$Gen_health_state,
+  labels = c("Excellent", "Very good", "Good", "Fair", "Poor"))
+eda$Stress <- factor(eda$Stress_level,
+  labels = c("Not at all", "Not very", "A bit", "Quite a bit", "Extremely"))
+eda$Belonging <- factor(eda$Sense_belonging,
+  labels = c("Very strong", "Somewhat strong", "Somewhat weak", "Very weak"))
+
+p_hist <- ggplot(eda, aes(Life_satisfaction)) +
+  geom_histogram(binwidth = 1, fill = light, colour = blue) +
+  scale_x_continuous(breaks = seq(0, 10, 2)) +
+  labs(title = "Life Satisfaction", x = "Score (0-10)",
+       y = "Number of respondents") +
+  theme_bw(base_size = 10)
+
+eda_box <- function(v, title) {
+  ggplot(eda, aes(.data[[v]], Life_satisfaction)) +
+    geom_boxplot(fill = light, colour = blue, outlier.alpha = 0.15) +
+    stat_summary(fun = mean, geom = "point", shape = 18, size = 3,
+                 colour = orange) +
+    scale_y_continuous(breaks = seq(0, 10, 2)) +
+    labs(title = title, x = NULL, y = "Life satisfaction") +
+    theme_bw(base_size = 10) +
+    theme(axis.text.x = element_text(angle = 35, hjust = 1))
+}
+eda_plots <- list(p_hist, eda_box("Health", "General Health"),
+                  eda_box("Stress", "Life Stress"),
+                  eda_box("Belonging", "Community Belonging"))
+
+draw_eda <- function() {
+  grid::grid.newpage()
+  grid::pushViewport(grid::viewport(layout = grid::grid.layout(2, 2)))
+  for (i in 1:4) {
+    print(eda_plots[[i]], vp = grid::viewport(
+      layout.pos.row = (i - 1) %/% 2 + 1,
+      layout.pos.col = (i - 1) %% 2 + 1))
+  }
+  grid::popViewport()
+}
+draw_eda()
+png("eda_selected.png", width = 6.2, height = 5.6, units = "in", res = 300)
+draw_eda()
+dev.off()
 ```
 
 # Preliminary Results
@@ -753,6 +803,94 @@ predictors = model_data[, c("Gender", "Work_hours", "Age", "Gen_health_state", "
 pairs(predictors)
 ```
 
+```{r residual-fitted-before-after, fig.width=7.5, fig.height=3.7}
+final_model <- model_boxcox   # (satisfaction + 1)^2 model
+blue <- "#34608d"; orange <- "#c8702a"
+## 2. Residuals vs fitted, before and after
+labs_rf <- c("Original MLR", "Squared response (lambda = 2)")
+rf <- rbind(
+  data.frame(model = labs_rf[1], fitted = fitted(model),
+             res = residuals(model)),
+  data.frame(model = labs_rf[2], fitted = fitted(final_model),
+             res = residuals(final_model)))
+rf$model <- factor(rf$model, levels = labs_rf)
+
+p_rf <- ggplot(rf, aes(fitted, res)) +
+  geom_point(colour = blue, alpha = 0.08, size = 0.4) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_smooth(method = "gam", formula = y ~ s(x, bs = "cs"), se = FALSE,
+              colour = orange) +
+  facet_wrap(~ model, scales = "free") +
+  labs(title = "Residuals vs Fitted: Before and After",
+       x = "Fitted values", y = "Residuals") +
+  theme_bw(base_size = 11)
+print(p_rf)
+ggsave("residual_fitted_lambda2.png", p_rf, width = 7.5, height = 3.7, dpi = 300)
+```
+
+```{r qq-and-residual-figures, fig.width=6.2, fig.height=4.4}
+# QQ plots before/after, and residuals by work hours and general health
+final_model <- model_boxcox
+library(ggplot2)
+blue <- "#34608d"; orange <- "#c8702a"
+smooth_f <- y ~ s(x, bs = "cs")
+labs2 <- c("Original MLR", "Squared response (lambda = 2)")
+
+diag_df <- rbind(
+  data.frame(model = labs2[1], fitted = fitted(model), r = rstandard(model)),
+  data.frame(model = labs2[2], fitted = fitted(final_model),
+             r = rstandard(final_model)))
+diag_df$model <- factor(diag_df$model, levels = labs2)
+
+## 1. Q-Q plots
+qq <- ggplot(diag_df, aes(sample = r)) +
+  stat_qq(colour = blue, size = 0.8) +
+  stat_qq_line(colour = orange, linewidth = 0.8) +
+  facet_wrap(~ model) +
+  labs(title = "Normal Q-Q Plots: Before and After Transformation",
+       x = "Theoretical normal quantiles", y = "Standardized residuals") +
+  theme_bw(base_size = 11)
+print(qq)
+ggsave("qq_lambda2.png", qq, width = 6.2, height = 4.2, dpi = 300)
+
+## 2. Residuals vs work hours and general health
+res_df <- model_data
+res_df$res <- residuals(final_model)
+res_df$Sex <- factor(res_df$Gender, labels = c("Men", "Women"))
+res_df$Health <- factor(res_df$Gen_health_state,
+  labels = c("Excellent", "Very good", "Good", "Fair", "Poor"))
+
+p_hours <- ggplot(res_df, aes(Work_hours, res)) +
+  geom_jitter(width = 0.25, height = 0, alpha = 0.03, size = 0.4) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  geom_smooth(aes(colour = Sex), method = "gam", formula = smooth_f,
+              se = FALSE) +
+  scale_colour_manual(values = c(Men = blue, Women = orange)) +
+  labs(title = "Work Hours by Gender", x = "Weekly work hours",
+       y = "Residuals (squared scale)", colour = NULL) +
+  theme_bw(base_size = 11) + theme(legend.position = "bottom")
+
+p_health <- ggplot(res_df, aes(Health, res)) +
+  geom_boxplot(fill = "#d6e2ee", colour = blue, outlier.alpha = 0.15) +
+  geom_hline(yintercept = 0, linetype = "dashed") +
+  labs(title = "General Health", x = "Self-rated general health",
+       y = "Residuals (squared scale)") +
+  theme_bw(base_size = 11) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1))
+
+draw_pair <- function() {
+  grid::grid.newpage()
+  grid::pushViewport(grid::viewport(layout = grid::grid.layout(1, 2)))
+  print(p_hours, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 1))
+  print(p_health, vp = grid::viewport(layout.pos.row = 1, layout.pos.col = 2))
+  grid::popViewport()
+}
+draw_pair()
+png("residuals_lambda2.png", width = 6.2, height = 4.4, units = "in", res = 300)
+draw_pair()
+dev.off()
+```
+
 ```{r}
 # t tests and partial F test
 
@@ -774,4 +912,33 @@ reduced <- lm(
 anova(reduced, model_boxcox)
 ```
 
+```{r}
+# Conduct LOOCV simplified for model validation
+
+model_all <- lm(
+  Life_satisfaction_BoxCox ~ Gender * Work_hours +
+    Age +
+    Gen_health_state +
+    High_BP +
+    Stress_level +
+    Sense_belonging +
+    Total_income +
+    Marital_status,
+  data = model_data
+)
+
+Y = model_data$Life_satisfaction_BoxCox
+
+Yhat = model_all$fitted.values
+
+H = hatvalues(model_all)
+
+CV_n = mean(((Y-Yhat)/(1-H))^2)
+
+# Check the result of LOOCV
+CV_n
+
+#Check the MSE
+mean(residuals(model_boxcox)^2)
+```
 
