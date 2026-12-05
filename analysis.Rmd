@@ -803,6 +803,7 @@ predictors = model_data[, c("Gender", "Work_hours", "Age", "Gen_health_state", "
 pairs(predictors)
 ```
 
+
 ```{r residual-fitted-before-after, fig.width=7.5, fig.height=3.7}
 final_model <- model_boxcox   # (satisfaction + 1)^2 model
 blue <- "#34608d"; orange <- "#c8702a"
@@ -889,6 +890,120 @@ draw_pair()
 png("residuals_lambda2.png", width = 6.2, height = 4.4, units = "in", res = 300)
 draw_pair()
 dev.off()
+```
+
+```{r}
+
+# 8. Identify problematic observations for boxcox model
+m <- model_boxcox
+n <- nobs(m)
+p <- length(coef(m))
+
+# Calculate diagnostic measures
+h_jj <- hatvalues(m)
+r_j <- rstudent(m)
+D_j <- cooks.distance(m)
+dffits_j <- dffits(m)
+dfbetas_j <- dfbetas(m)
+
+# Establish thresholds
+hcut <- 2 * p / n
+cookcut <- 4 / (n - p)
+fitcut <- 2 * sqrt(p / n)
+betacut <- 2 / sqrt(n)
+
+# 8. Identify problematic observations
+
+n <- nobs(m)
+p <- length(coef(m))
+
+# Calculate diagnostic measures
+h_jj <- hatvalues(m)
+r_j <- rstudent(m)
+D_j <- cooks.distance(m)
+dffits_j <- dffits(m)
+dfbetas_j <- dfbetas(m)
+
+# Establish thresholds
+hcut <- 2 * p / n
+cookcut <- 4 / (n - p)
+fitcut <- 2 * sqrt(p / n)
+betacut <- 2 / sqrt(n)
+
+# Which observations are leverage points?
+leverage_points <- which(h_jj > hcut)
+cat("Number of leverage points:", length(leverage_points), "\n")
+print(leverage_points)
+
+# Which observations are regression outliers?
+outliers <- which(abs(r_j) > 4)
+cat("Number of regression outliers:", length(outliers), "\n")
+print(outliers)
+
+# Which observations are influential by Cook's distance?
+cooks_points <- which(D_j > cookcut)
+cat("Number of influential observations (Cook's distance):",
+    length(cooks_points), "\n")
+print(cooks_points)
+
+# Which observations are influential by DFFITS?
+dffits_points <- which(abs(dffits_j) > fitcut)
+cat("Number of influential observations (DFFITS):",
+    length(dffits_points), "\n")
+print(dffits_points)
+
+# Which observations are influential by DFBETAS?
+for (i in 1:ncol(dfbetas_j)) {
+  cat("\nBeta", i - 1, "\n")
+  print(which(abs(dfbetas_j[, i]) > betacut))
+}
+cooks_flag   <- which(D_j > cookcut)
+dffits_flag  <- which(abs(dffits_j) > fitcut)
+dfbetas_flag <- which(apply(abs(dfbetas_j) > betacut, 1, any))
+```
+
+
+```{r}
+# Combine flagged observations
+
+leverage_flag <- which(h_jj > hcut)
+
+all_flagged <- sort(unique(c(
+  leverage_flag,
+  cooks_flag,
+  dffits_flag,
+  dfbetas_flag
+)))
+
+# Count diagnostic measures flagging each observation
+flag_summary <- data.frame(
+  Observation = all_flagged,
+  Leverage = all_flagged %in% leverage_flag,
+  Cooks_Distance = all_flagged %in% cooks_flag,
+  DFFITS = all_flagged %in% dffits_flag,
+  DFBETAS = all_flagged %in% dfbetas_flag
+)
+
+flag_summary$Number_of_Flags <- rowSums(
+  flag_summary[, 2:5]
+)
+
+# Display observations flagged by at least three measures
+flag_summary[
+  flag_summary$Number_of_Flags >= 4,
+]
+```
+
+```{r}
+# Examine observations flagged by at least two measures
+
+problematic_observations <- model_data[
+  flag_summary$Observation[
+    flag_summary$Number_of_Flags >= 2
+  ],
+]
+
+head(problematic_observations)
 ```
 
 ```{r}
